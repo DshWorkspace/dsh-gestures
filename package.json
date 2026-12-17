@@ -1,6 +1,7 @@
 {
   "name": "dsh-gestures",
   "version": "0.1.2",
+  "icon": "./assets/gestures-icon.svg",
   "description": "DeepSeek Harness 侧栏与会话滚动手势",
   "type": "module",
   "engines": {
@@ -29,6 +30,7 @@
     "package:plugin": "npm run build && node scripts/package.js"
   },
   "files": [
+    "assets/gestures-icon.svg",
     "dist/client.js",
     "src/host.js",
     "cordis.patch.yml",

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26" role="img" aria-labelledby="title">
+  <title id="title">DSH Gestures</title>
+  <style>
+    :root { color: #15171c }
+    .accent { color: #315efb }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #f4f5f7 }
+      .accent { color: #7ea5ff }
+    }
+  </style>
+  <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.25 16.5v-10a2 2 0 0 1 4 0V12l4.8.9a3.8 3.8 0 0 1 3.07 4.33l-.35 2.27A4.15 4.15 0 0 1 16.67 23h-4.8a5 5 0 0 1-3.94-1.92L3.8 15.8c-1.4-1.8.9-4.05 2.7-2.55Z"/>
+    <path class="accent" stroke-width="2.2" d="M17 6h6m-3-3 3 3-3 3"/>
+  </g>
+</svg>

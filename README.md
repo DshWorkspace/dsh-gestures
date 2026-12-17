@@ -1,4 +1,4 @@
-# DSH Gestures
+# <img src="assets/gestures-icon.svg" width="30" height="30" alt=""> DSH Gestures
 
 DeepSeek Harness Web 插件，提供侧栏横滑、会话到顶和到底手势，支持触屏与可选的宽屏右键拖动。
 
