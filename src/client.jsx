@@ -74,7 +74,7 @@ export function apply(ctx) {
   ctx.effect(() => installInput(ctx, preferences, scrollConversation), 'gestures: input')
 
   const name = 'plugins.bundle.config'
-  const settingsSlot = 'settings.general.item'
+  const settingsSlot = 'settings.general.group.display.item'
   const rowSource = {
     subscribe: listener => ctx.slots.subscribe(settingsSlot, listener),
     getSnapshot: () => ctx.slots.entries(settingsSlot).find(row => row.options.id === 'developer-tools')?.component,

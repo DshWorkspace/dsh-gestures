@@ -72,7 +72,8 @@ try {
   const url = await waitForWeb(child)
   const origin = new URL(url).origin
   await plugin('add', archive)
-  process.env.TMPDIR = home
+  // Playwright 会另建独立的浏览器目录，减少路径层级以免超过 Chromium 的 Unix 套接字路径限制。
+  process.env.TMPDIR = runtime
   browser = await chromium.launch({ executablePath: browserPath })
   const page = await browser.newPage({ viewport: { width: 390, height: 760 }, hasTouch: true, locale: 'en-US', reducedMotion: 'reduce' })
   page.setDefaultTimeout(8_000)
@@ -397,7 +398,8 @@ try {
 
   const olderPages = []
   page.on('request', request => {
-    if (new URL(request.url()).pathname !== '/api/session/page') return
+    // 0.4 将历史分页从 session/page 改为 session/events，仍按当前会话的 beforeSeq 计数。
+    if (!['/api/session/page', '/api/session/events'].includes(new URL(request.url()).pathname)) return
     const pageRequest = request.postDataJSON()?.payload?.args?.request
     if (pageRequest?.address?.sessionId === historySession && pageRequest.beforeSeq !== undefined) olderPages.push(pageRequest.beforeSeq)
   })
@@ -410,6 +412,7 @@ try {
   const previousPage = history.getByText('Gesture fixture message 26', { exact: true })
   const loadEarlier = history.getByRole('button', { name: 'Load earlier', exact: true })
   const backToBottom = history.getByRole('button', { name: 'Back to bottom', exact: true })
+  const heldHistory = history.locator('[data-chat-history="pendingConsumption"]')
   await earliest.waitFor({ state: 'attached' })
   await history.locator('[data-chat-following-tail]').waitFor()
   assert.equal(await previousPage.count(), 0)
@@ -421,6 +424,7 @@ try {
   await backToBottom.waitFor()
   await loadEarlier.waitFor()
   assert.ok(await history.evaluate(element => element.scrollTop <= 1))
+  await heldHistory.waitFor()
   assert.equal(olderPages.length, 0)
   assert.equal(await previousPage.count(), 0)
   await loadEarlier.click()
@@ -456,7 +460,15 @@ try {
   await page.waitForFunction(sessionId => document.querySelector(
     `[data-conversation-session="${sessionId}"] [data-conversation-scroll]`,
   )?.scrollTop <= 1, historySession)
+  await heldHistory.waitFor()
   assert.equal(olderPages.length, 1)
+  // 手势只暂停本次跳顶。离开分页区再正常滚到页首，应由 DSH 自动取回最后一页。
+  await history.evaluate(element => { element.scrollTop = element.clientHeight * 3 })
+  await history.locator('[data-chat-history="idle"]').waitFor()
+  assert.equal(olderPages.length, 1)
+  await history.evaluate(element => { element.scrollTop = 0 })
+  await history.getByText('Gesture fixture message 1', { exact: true }).waitFor({ state: 'attached' })
+  assert.equal(olderPages.length, 2)
   await twoFingerSwipe(110)
   await history.locator('[data-chat-following-tail]').waitFor()
   const historyEditor = history.locator('[contenteditable="true"]').first()
@@ -469,6 +481,18 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-sidebar-drawer]') === null)
 
   await showPluginSettings()
+  const enabled = page.getByRole('switch', { name: `Enable ${pkg.name}`, exact: true })
+  await enabled.click()
+  await wide.waitFor({ state: 'detached' })
+  if (await frame.getAttribute('data-sidebar-collapsed') === null) await nativeLeftToggle.click()
+  await rightDrag(45, 574, 120)
+  await leftIs(false)
+  await enabled.click()
+  await wide.waitFor()
+  assert.equal(await wide.getAttribute('aria-checked'), 'true')
+  await rightDrag(45, 574, 120)
+  await leftIs(true)
+
   await plugin('remove', pkg.name)
   await wide.waitFor({ state: 'detached' })
   if (await frame.getAttribute('data-sidebar-collapsed') === null) await nativeLeftToggle.click()
@@ -476,7 +500,7 @@ try {
   await leftIs(false)
   assert.equal(child.exitCode, null)
   assert.deepEqual(errors, [])
-  console.log('DSH Web 验收通过。已验证会话定位、手动分页、双指捏合、侧栏手势、原生设置行及热卸载。')
+  console.log('DSH Web 验收通过。已验证会话定位、手动与自动分页、双指捏合、侧栏手势、原生设置行、停用、重新启用及热卸载。')
 } finally {
   await browser?.close()
   if (child && child.exitCode === null) {

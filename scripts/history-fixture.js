@@ -19,26 +19,29 @@ export async function seedHistory(dsh, home, cwd) {
   )
   const ctx = new cordis.Context()
   try {
-    await ctx.plugin(sessions.default)
-    // 与 Web profile 共用原生持久化后端的默认压缩设置。
+    // 直接使用各版共有的持久化接口，不依赖会话服务的注册和生命周期。
     await ctx.plugin(persistence, { root: join(home, 'sessions') })
-    const session = ctx.sessions.create(`session-${randomUUID()}`, { meta: { cwd } })
-    const writer = await ctx.sessionPersistence.create(session.header)
+    const header = sessions.buildSessionHeader(`session-${randomUUID()}`, { cwd })
+    const writer = await ctx.sessionPersistence.create(header)
     try {
-      session.append('session/title', { title: 'Gesture history', messageSeqs: [], source: { kind: 'user' } })
+      const events = [{ type: 'session/title', data: { title: 'Gesture history', messageSeqs: [], source: { kind: 'user' } } }]
       for (let turn = 1; turn <= 125; turn++) {
-        session.append('turn/start', { turn })
-        session.append('user/message', llm.createUserMessage({
+        const message = llm.createUserMessage({
           content: [{ type: 'text', text: `Gesture fixture message ${turn}` }],
           source: { kind: 'user' },
-        }), { surfaceOp: 'append' })
-        session.append('turn/end', { turn, reason: { kind: 'completed' } })
+        })
+        events.push(
+          { type: 'turn/start', data: { turn } },
+          { type: 'user/message', data: message, surfaceOp: 'append' },
+          { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
+        )
       }
-      await ctx.sessions.flush(session)
+      await writer.append(events.map((event, seq) => ({ ...event, seq, time: Date.now() })))
+      await writer.flush()
     } finally {
       await writer.close()
     }
-    return session.id
+    return header.id
   } finally {
     await ctx.fiber.dispose()
   }

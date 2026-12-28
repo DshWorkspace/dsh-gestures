@@ -1,6 +1,6 @@
 # DSH Gestures 设计
 
-DSH Gestures（`dsh-gestures`）是 DeepSeek Harness 的 Web 插件，为原生左侧导航栏和右侧工具栏提供横向手势。首版以本机 DSH 0.2.3-alpha.2 为验证基准。
+DSH Gestures（`dsh-gestures`）是 DeepSeek Harness 的 Web 插件，为原生左侧导航栏和右侧工具栏提供横向手势。用同一安装包验证 DSH 0.3.x 和 0.4.x。
 
 ## 手势与设置
 
@@ -34,6 +34,6 @@ DSH Gestures（`dsh-gestures`）是 DeepSeek Harness 的 Web 插件，为原生�
 
 ## 接入与验证
 
-通过 DSH 原生插件配置插槽渲染开关。左侧调用 `ctx.layout.toggleSidebar()`，读取框架现有的抽屉和折叠状态标记。右侧通过 `ctx.sidebarRight` 读取展开状态并调用 `toggleExpanded()`。复用原生面板动画、焦点与状态。禁用插件时移除输入监听和配置页。
+通过 DSH 原生插件配置插槽渲染开关，从 `settings.general.group.display.item` 复用原生开关行。左侧调用 `ctx.layout.toggleSidebar()`，读取框架现有的抽屉和折叠状态标记。右侧通过 `ctx.sidebarRight` 读取展开状态并调用 `toggleExpanded()`。复用原生面板动画、焦点与状态。禁用插件时移除输入监听和配置页。
 
 用隔离的 DSH Web 实例验证插件加载、四条手势、重复滑动、设置刷新持久化及宽屏开关。覆盖右键菜单优先、快速拖动、原地长按、距离阈值、滚动、横向拖动、多指取消、输入区、无前台会话及插件禁用。验证浏览器在按下或松开时分发右键菜单事件的两种顺序。用浏览器触屏模拟验证页面集成，系统级返回手势的兼容性以实机为准。
