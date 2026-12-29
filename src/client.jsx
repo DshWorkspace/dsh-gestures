@@ -75,14 +75,20 @@ export function apply(ctx) {
   const scrollConversation = installConversationScroll(ctx)
   ctx.effect(() => installInput(ctx, preferences, scrollConversation), 'gestures: input')
 
-  const name = 'plugins.bundle.config'
   const settingsSlot = 'settings.general.group.display.item'
   const rowSource = {
     subscribe: listener => ctx.slots.subscribe(settingsSlot, listener),
     getSnapshot: () => ctx.slots.entries(settingsSlot).find(row => row.options.id === 'developer-tools')?.component,
   }
-  ctx.slots.inject(name, () => ctx.slots.register({
-    name, key: namespace, locale: namespace,
-    inject: () => ({ preferences, change, rowSource }),
-  }, GestureSettings))
+  // 插件管理页就绪后只登记当前安装方式对应的入口，避免全局搜索出现无效的独立包。
+  ctx.slots.inject('plugins.bundle.config', () => ctx.inject(['remote', 'remote.pluginManager'], async scope => {
+    const bundles = await scope.remote.pluginManager.listBundles({ names: ['dsh-workspace'] })
+    if (!bundles.ok) return
+    const owner = bundles.value.find(pkg => pkg.enabled && pkg.rows.some(row => row.rowId === namespace && row.moduleName === namespace))
+    scope.slots.register({
+      name: owner ? 'plugins.row.config' : 'plugins.bundle.config',
+      key: owner ? owner.name + '#' + namespace : namespace, locale: namespace,
+      inject: () => ({ preferences, change, rowSource }),
+    }, GestureSettings)
+  }).dispose)
 }
