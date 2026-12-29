@@ -42,13 +42,13 @@ function hasOtherOverlay(leftDrawer) {
 }
 
 /** 从 DSH 原生框架读取呈现状态，右侧命令始终指向当前会话的工具栏。 */
-export function candidateAt(ctx, preferences, target, x, input) {
+export function candidateAt(ctx, config, target, x, input) {
   const frame = document.querySelector('[data-rightbar-col]')?.parentElement
   if (!frame || !frame.contains(target) || target.closest(interactive)) return
   // 栏宽拖柄、原生拖放和 Dockkit 标签都使用主指针，右键可直接发起手势。
   if (input !== 'mouse' && target.closest(primaryDrag)) return
   const narrow = frame.hasAttribute('data-sidebar-drawer')
-  if ((!preferences.wide && !narrow) || (input === 'mouse' && narrow) || (input === 'two-finger' && !narrow)) return
+  if ((!config.wide.get() && !narrow) || (input === 'mouse' && narrow) || (input === 'two-finger' && !narrow)) return
 
   const leftOpen = !frame.hasAttribute('data-sidebar-collapsed')
   const leftDrawer = narrow && leftOpen ? frame.querySelector('[data-shortcut-modal="sidebar"]') : undefined
@@ -85,8 +85,8 @@ export function candidateAt(ctx, preferences, target, x, input) {
   const atSystemEdge = input === 'touch' && Math.min(x, width - x) < SYSTEM_EDGE_INSET
   const gestures = input === 'two-finger' ? [] : selectGestures(origin, x, width, {
     leftOpen, rightOpen, overlay, leftAvailable: Boolean(leftToggle), rightAvailable: Boolean(rightPanel),
-  }, input).filter(gesture => preferences[gesture.key] && !(atSystemEdge && gesture.open))
-  if (scroller) gestures.push(...scrollGestures.filter(gesture => preferences[gesture.key]))
+  }, input).filter(gesture => config[gesture.key].get() && !(atSystemEdge && gesture.open))
+  if (scroller) gestures.push(...scrollGestures.filter(gesture => config[gesture.key].get()))
   // 鼠标轨迹独立于可执行动作。触屏需要有实际可用动作才占用滑动。
   if (input !== 'mouse' && gestures.length === 0) return
   // 右栏未折行的文档可同时横向、纵向溢出。双指定位不影响单指横向浏览。

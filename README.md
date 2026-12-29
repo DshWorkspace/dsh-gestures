@@ -1,6 +1,6 @@
 # <img src="assets/gestures-icon.svg" width="30" height="30" alt=""> DSH Gestures
 
-DeepSeek Harness Web 插件，支持横滑开合侧栏、在会话和右侧工具栏内纵滑到顶或到底。会话到底后再下滑可收起 Global Terminal。支持手机触屏和可选的宽屏右键拖动。
+DeepSeek Harness Web 插件，支持横滑开合侧栏、在会话和右侧工具栏内纵滑到顶或到底。会话到底后再下滑可收起 Global Terminal。手机触屏和宽屏右键拖动默认开启，手势设置在同一 DSH Profile 下同步。
 
 支持 DeepSeek Harness `0.3.x` 和 `0.4.x`，已在 `0.3.0-rc.2` 和 `0.4.0-rc.1` 验证。
 

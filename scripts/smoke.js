@@ -87,12 +87,16 @@ try {
   // Playwright 会另建独立的浏览器目录，减少路径层级以免超过 Chromium 的 Unix 套接字路径限制。
   process.env.TMPDIR = runtime
   browser = await chromium.launch({ executablePath: browserPath })
-  const page = await browser.newPage({ viewport: { width: 390, height: 760 }, hasTouch: true, locale: 'en-US', reducedMotion: 'reduce' })
-  page.setDefaultTimeout(8_000)
   const errors = []
-  page.on('pageerror', error => errors.push(error.message))
-  await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await page.goto(url)
+  async function openClient(address, options) {
+    const view = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce', ...options })
+    view.setDefaultTimeout(8_000)
+    view.on('pageerror', error => errors.push(error.message))
+    await view.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await view.goto(address)
+    return view
+  }
+  const page = await openClient(url, { viewport: { width: 390, height: 760 }, hasTouch: true })
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('dialog', { name: 'Preview Notice' }).waitFor({ state: 'hidden' })
   const touch = await page.context().newCDPSession(page)
@@ -134,14 +138,20 @@ try {
     }, open)
   }
 
-  async function showPluginSettings() {
-    if (await frame.getAttribute('data-sidebar-collapsed') !== null) {
-      const opener = await nativeOpener.isVisible() ? nativeOpener : nativeLeftToggle
+  async function showPluginSettings(view = page) {
+    if (await view.locator('[data-shell-bottom]').locator('..').getAttribute('data-sidebar-collapsed') !== null) {
+      const opener = view.locator('[data-sidebar-opener]:visible, [data-sidebar-toggle]:visible').first()
       await opener.click()
     }
-    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await page.locator(`[data-plugin-package="${pkg.name}"] button`).first().click()
-    await page.getByRole('group', { name: 'Gesture settings' }).waitFor()
+    await view.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await view.locator(`[data-plugin-package="${pkg.name}"] button`).first().click()
+    await view.getByRole('group', { name: 'Gesture settings' }).waitFor()
+  }
+
+  // 等待 Host 确认配置，避免点击刚结束就从旧值推断手势行为。
+  async function change(view, name, checked) {
+    await view.getByRole('switch', { name, checked: !checked }).click()
+    await view.getByRole('switch', { name, checked }).waitFor()
   }
 
   await nativeOpener.waitFor()
@@ -249,34 +259,56 @@ try {
   await showPluginSettings()
   const wide = page.getByRole('switch', { name: 'Enable on wide screens' })
   const openLeft = page.getByRole('switch', { name: 'Open left sidebar' })
-  assert.equal(await wide.getAttribute('aria-checked'), 'false')
+  const switches = view => view.getByRole('group', { name: 'Gesture settings' }).getByRole('switch')
+  assert.equal(await switches(page).count(), 7)
+  assert.equal(await switches(page).and(page.getByRole('switch', { checked: true })).count(), 7)
   assert.ok(await openLeft.evaluate(button => {
     const row = button.parentElement
     const bounds = row.getBoundingClientRect()
     return getComputedStyle(row).justifyContent === 'space-between'
       && button.getBoundingClientRect().left > bounds.left + bounds.width / 2
   }), '设置应使用原生标题在左、开关在右的行')
-  await openLeft.click()
-  assert.equal(await openLeft.getAttribute('aria-checked'), 'false')
+  // 仅复用测试实例的登录。另一端拥有独立的站点数据，旧偏好不能覆盖 Profile。
+  const legacy = JSON.stringify({ wide: false, openLeft: false })
+  const peer = await openClient(origin, { storageState: {
+    cookies: await page.context().cookies(),
+    origins: [{ origin, localStorage: [{ name: 'dsh.gestures.v1', value: legacy }] }],
+  } })
+  await showPluginSettings(peer)
+  assert.equal(await switches(peer).and(peer.getByRole('switch', { checked: true })).count(), 7)
+  await change(peer, 'Open left sidebar', false)
+  await page.getByRole('switch', { name: 'Open left sidebar', checked: false }).waitFor()
   await tapSwipe(45, 355, 105)
   await leftIs(false)
   await page.reload()
   await showPluginSettings()
   assert.equal(await openLeft.getAttribute('aria-checked'), 'false')
-  await openLeft.click()
+  await change(page, 'Open left sidebar', true)
+  await peer.getByRole('switch', { name: 'Open left sidebar', checked: true }).waitFor()
 
   await page.setViewportSize({ width: 1400, height: 860 })
   await page.waitForFunction(() => !document.querySelector('[data-shell-bottom]').parentElement.hasAttribute('data-sidebar-drawer'))
   if (await frame.getAttribute('data-sidebar-collapsed') === null) await nativeLeftToggle.click()
   await leftIs(false)
+  const trail = page.locator('[data-dsh-gestures-trail]')
+  await page.mouse.move(45, 574)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(165, 574)
+  await trail.waitFor()
+  await change(peer, 'Enable on wide screens', false)
+  await trail.waitFor({ state: 'detached' })
+  await page.mouse.up({ button: 'right' })
+  await page.getByRole('switch', { name: 'Enable on wide screens', checked: false }).waitFor()
   await rightDrag(45, 574, 120)
   await leftIs(false)
-  await wide.click()
+  await change(page, 'Enable on wide screens', true)
+  await peer.getByRole('switch', { name: 'Enable on wide screens', checked: true }).waitFor()
+  assert.equal(await peer.evaluate(() => localStorage.getItem('dsh.gestures.v1')), legacy)
+  await peer.close()
   await rightDrag(43, 574, 0, 0, true)
   await leftIs(false)
   await rightDrag(43, 574, 12)
   await leftIs(false)
-  const trail = page.locator('[data-dsh-gestures-trail]')
   await rightDrag(500, 574, 40)
   assert.equal(await browserMenuAllowed(540, 574), false, '已经进入手势的短拖也应拦截松开后到达的浏览器菜单')
   await leftIs(false)
@@ -315,8 +347,7 @@ try {
   await leftIs(true)
   assert.equal(await browserMenuAllowed(540, 574), false, '无可执行动作的拖动也应吞掉同次浏览器菜单')
 
-  const closeLeft = page.getByRole('switch', { name: 'Close left sidebar' })
-  await closeLeft.click()
+  await change(page, 'Close left sidebar', false)
   await page.mouse.move(430, 574)
   await page.mouse.down({ button: 'right' })
   await page.mouse.move(320, 574)
@@ -324,7 +355,7 @@ try {
   await page.mouse.up({ button: 'right' })
   await trail.waitFor({ state: 'detached' })
   await leftIs(true)
-  await closeLeft.click()
+  await change(page, 'Close left sidebar', true)
   // 在 Linux Chromium 的真实按下顺序之外，覆盖松开后才分发菜单事件的平台顺序。
   const handledLateMenu = await page.evaluate(async () => {
     const target = document.elementFromPoint(205, 574)

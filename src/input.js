@@ -1,4 +1,5 @@
 import { candidateAt, expandedTerminalButton, togglePanel } from './panels.js'
+import { preferenceKeys } from './preferences.js'
 import { fingersSpreading, isDirectedHorizontally, isHorizontal, matchesSwipe, matchTwoFingerSwipe } from './swipe.js'
 import { createMouseTrail } from './trail.js'
 
@@ -10,7 +11,7 @@ function menuHandled(active) {
 }
 
 /** 仅在有效起点记录输入。手势结束前重读原生面板与配置，避免把旧输入作用到新会话。 */
-export function installInput(ctx, preferences, scrollConversation) {
+export function installInput(ctx, config, scrollConversation) {
   const lifetime = new AbortController()
   const trail = createMouseTrail()
   let pending
@@ -38,7 +39,7 @@ export function installInput(ctx, preferences, scrollConversation) {
     const target = event.target
     if (!(target instanceof Element) || event.defaultPrevented) return
     const { clientX: x, clientY: y } = point
-    const candidate = candidateAt(ctx, preferences.getSnapshot(), target, x, input)
+    const candidate = candidateAt(ctx, config, target, x, input)
     if (!candidate) return
     pending = { ...candidate, target, x, y, input }
     const { scroller, origin } = candidate
@@ -54,7 +55,7 @@ export function installInput(ctx, preferences, scrollConversation) {
     const needsScroller = input === 'two-finger' || gesture?.axis === 'y'
     // 代码预览滚动时会回收起点所在的行，以仍在前台的滚动区复核本次定位。
     const anchor = needsScroller && active.origin === 'right' ? active.scroller : target
-    const next = candidateAt(ctx, preferences.getSnapshot(), anchor, x, input)
+    const next = candidateAt(ctx, config, anchor, x, input)
     return next && next.frame === active.frame && next.narrow === active.narrow
       && next.rightSession === active.rightSession && next.leftOpen === active.leftOpen && next.rightOpen === active.rightOpen
       && (!needsScroller || next.scroller === active.scroller)
@@ -85,7 +86,7 @@ export function installInput(ctx, preferences, scrollConversation) {
       start(event, touches[0], 'two-finger')
       const scroller = pending?.scroller
       if (!scroller || !touches.every(touch => candidateAt(
-        ctx, preferences.getSnapshot(), touch.target, touch.clientX, 'two-finger',
+        ctx, config, touch.target, touch.clientX, 'two-finger',
       )?.scroller === scroller)) return cancel()
       pending.touchPair = touches
     } else if (touches.length === 1) {
@@ -256,11 +257,12 @@ export function installInput(ctx, preferences, scrollConversation) {
   window.addEventListener('blur', cancel, { signal: lifetime.signal })
   window.addEventListener('resize', cancel, { signal: lifetime.signal })
   document.addEventListener('visibilitychange', cancel, { signal: lifetime.signal })
-  const unsubscribe = preferences.subscribe(cancel)
+  // 同一 Profile 的其他客户端也能在拖动途中更改手势。
+  const subscriptions = preferenceKeys.map(key => config[key].subscribe(cancel))
 
   return () => {
     cancel()
-    unsubscribe()
+    for (const unsubscribe of subscriptions) unsubscribe()
     lifetime.abort()
   }
 }
