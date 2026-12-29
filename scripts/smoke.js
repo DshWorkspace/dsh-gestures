@@ -10,12 +10,14 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { seedHistory } from './history-fixture.js'
+import { seedFiles, checkRightScroll, checkTerminal } from './scroll-checks.js'
 import pkg from '../package.json' with { type: 'json' }
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const browserPath = process.env.DSH_GESTURES_CHROMIUM
 if (!browserPath) throw new Error('请用 DSH_GESTURES_CHROMIUM 指定 Chromium 可执行文件。')
 const dsh = process.env.DSH_GESTURES_DSH_BIN ?? 'dsh'
+const terminal = process.env.DSH_GESTURES_TERMINAL
 const archive = join(root, 'artifacts', `${pkg.name}-${pkg.version}.tgz`)
 const runtime = join(root, '.runtime')
 await mkdir(runtime, { recursive: true })
@@ -34,6 +36,7 @@ async function seedWorkspace() {
   const now = new Date().toISOString()
   await mkdir(path)
   await mkdir(historyPath)
+  await seedFiles(historyPath)
   const historySession = await seedHistory(dsh, home, historyPath)
   await mkdir(join(home, 'storages'))
   await writeFile(join(home, 'storages', 'workspace.json'), JSON.stringify({
@@ -67,6 +70,15 @@ let exited
 let browser
 try {
   const historySession = await seedWorkspace()
+  if (terminal) {
+    // 真终端只在隔离的 HOME 里启动，避免加载日常 shell 配置。
+    Object.assign(env, { HOME: home, ZDOTDIR: home, SHELL: '/bin/bash', XDG_DATA_HOME: join(home, '.local') })
+    await plugin('add', terminal)
+    const settings = join(home, 'settings.json')
+    await writeFile(settings, '{}')
+    await writeFile(join(home, 'profiles/web/cordis.patch.yml'),
+      `- id: dsh-global-terminal\n  config:\n    settingsPath: ${JSON.stringify(settings)}\n`)
+  }
   child = spawn(dsh, ['web', '--no-open', '--port', '0'], { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] })
   exited = once(child, 'close')
   const url = await waitForWeb(child)
@@ -435,12 +447,12 @@ try {
 
   await page.setViewportSize({ width: 390, height: 760 })
   await page.waitForFunction(() => document.querySelector('[data-sidebar-drawer]') !== null)
-  async function twoFingerSwipe(dy, spread = 0) {
+  async function twoFingerSwipe(dy, spread = 0, y = 430) {
     const points = step => {
       const separation = spread * Math.max(0, (step - 0.2) / 0.8)
       return [
-        { id: 0, x: 140 - separation, y: 430 + dy * step },
-        { id: 1, x: 224 + separation, y: 435 + dy * step },
+        { id: 0, x: 140 - separation, y: y + dy * step },
+        { id: 1, x: 224 + separation, y: y + 5 + dy * step },
       ]
     }
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0) })
@@ -471,6 +483,8 @@ try {
   assert.equal(olderPages.length, 2)
   await twoFingerSwipe(110)
   await history.locator('[data-chat-following-tail]').waitFor()
+  await checkRightScroll(page, history, rightDrag, twoFingerSwipe)
+  if (terminal) await checkTerminal(page, history, rightDrag, twoFingerSwipe)
   const historyEditor = history.locator('[contenteditable="true"]').first()
   await historyEditor.fill('Gesture fixture new message')
   await historyEditor.press('Enter')

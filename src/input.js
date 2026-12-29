@@ -1,4 +1,4 @@
-import { candidateAt, togglePanel } from './panels.js'
+import { candidateAt, expandedTerminalButton, togglePanel } from './panels.js'
 import { fingersSpreading, isDirectedHorizontally, isHorizontal, matchesSwipe, matchTwoFingerSwipe } from './swipe.js'
 import { createMouseTrail } from './trail.js'
 
@@ -17,7 +17,7 @@ export function installInput(ctx, preferences, scrollConversation) {
   let releaseFrame
   let touchScrollFrame
   // 浏览器菜单可能晚于松手和面板更新。记住这次右键的归属，直到下次按下。
-  let mouseDragClaimed = false
+  let suppressMenu
 
   function cancel() {
     pending = undefined
@@ -41,12 +41,20 @@ export function installInput(ctx, preferences, scrollConversation) {
     const candidate = candidateAt(ctx, preferences.getSnapshot(), target, x, input)
     if (!candidate) return
     pending = { ...candidate, target, x, y, input }
+    const { scroller, origin } = candidate
+    // 双指下滑会先把消息拖离尾部。只有在正文底部起手才能收起当时已展开的终端。
+    if (origin !== 'right' && scroller?.contains(target)
+      && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1) {
+      pending.terminal = expandedTerminalButton(scroller)
+    }
   }
 
   function stillAvailable(active, gesture) {
     const { target, x, input } = active
-    const next = candidateAt(ctx, preferences.getSnapshot(), target, x, input)
     const needsScroller = input === 'two-finger' || gesture?.axis === 'y'
+    // 代码预览滚动时会回收起点所在的行，以仍在前台的滚动区复核本次定位。
+    const anchor = needsScroller && active.origin === 'right' ? active.scroller : target
+    const next = candidateAt(ctx, preferences.getSnapshot(), anchor, x, input)
     return next && next.frame === active.frame && next.narrow === active.narrow
       && next.rightSession === active.rightSession && next.leftOpen === active.leftOpen && next.rightOpen === active.rightOpen
       && (!needsScroller || next.scroller === active.scroller)
@@ -54,8 +62,15 @@ export function installInput(ctx, preferences, scrollConversation) {
   }
 
   function perform(active, gesture) {
-    if (gesture.axis === 'y') scrollConversation(active.scroller, gesture.direction)
-    else togglePanel(ctx, gesture)
+    if (gesture.axis !== 'y') return togglePanel(ctx, gesture)
+    const { scroller, terminal } = active
+    if (active.origin === 'right') {
+      // DSH 触底时可能再加载一页，定位一次即可。
+      scroller.scrollTop = gesture.direction > 0 ? scroller.scrollHeight : 0
+      return
+    }
+    scrollConversation(scroller, gesture.direction)
+    if (gesture.direction > 0 && terminal && terminal === expandedTerminalButton(scroller)) terminal.click()
   }
 
   function qualifies(active, gesture, point) {
@@ -154,7 +169,7 @@ export function installInput(ctx, preferences, scrollConversation) {
   }
 
   function onMouseDown(event) {
-    mouseDragClaimed = false
+    suppressMenu = undefined
     if (event.button === 2 && event.buttons === 2) start(event, event, 'mouse')
     else if (pending?.input === 'mouse') cancel()
   }
@@ -163,22 +178,27 @@ export function installInput(ctx, preferences, scrollConversation) {
     const active = pending
     if (active?.input !== 'mouse' || releaseFrame !== undefined) return
     if (event.buttons !== 2 || menuHandled(active) || !stillAvailable(active)) return cancel()
-    if (!mouseDragClaimed) {
+    if (!suppressMenu) {
       const dx = event.clientX - active.x
       const dy = event.clientY - active.y
       if (!isHorizontal(dx, dy, INTENT_DISTANCE) && !isHorizontal(dy, dx, INTENT_DISTANCE)) return
-      mouseDragClaimed = true
+      suppressMenu = 'browser'
     }
     trail.draw(active.x, active.y, event.clientX, event.clientY)
   }
 
   function onMouseUp(event) {
     const active = pending
-    if (active?.input !== 'mouse' || event.button !== 2) return
+    if (active?.input !== 'mouse' || event.button !== 2 || releaseFrame !== undefined) return
     trail.clear()
     const gesture = active.gestures.find(gesture => qualifies(active, gesture, event))
-    if (!gesture || !stillAvailable(active, gesture)) return cancel()
-    mouseDragClaimed = true
+    if (!stillAvailable(active, gesture)) return cancel()
+    // 在按下时发菜单的浏览器上，只有纵拖达标才取代右栏原菜单。
+    if (active.deferredMenu && gesture?.axis !== 'y') {
+      active.target.dispatchEvent(new MouseEvent('contextmenu', active.deferredMenu))
+    }
+    if (!gesture || menuHandled(active)) return cancel()
+    suppressMenu = active.origin === 'right' && gesture.axis === 'y' ? 'all' : 'browser'
 
     // 部分浏览器先发 mouseup，再派发同次右键的 contextmenu。让页面先完成菜单处理。
     releaseFrame = window.requestAnimationFrame(() => {
@@ -189,7 +209,17 @@ export function installInput(ctx, preferences, scrollConversation) {
   }
 
   function observeContextMenu(event) {
-    if (pending?.input === 'mouse' && event.button === 2) pending.menuEvent = event
+    if (event.button !== 2) return
+    const active = pending
+    // 文件行会在冒泡阶段直接打开菜单。先暂存按下时的事件，松手后的同次纵拖菜单则丢弃。
+    if (suppressMenu === 'all' || (active?.input === 'mouse' && active.origin === 'right'
+      && !active.deferredMenu && releaseFrame === undefined && active.gestures.some(item => item.axis === 'y'))) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (suppressMenu !== 'all') active.deferredMenu = event
+      return
+    }
+    if (active?.input === 'mouse') active.menuEvent = event
   }
 
   function handleBrowserMenu(event) {
@@ -197,7 +227,7 @@ export function installInput(ctx, preferences, scrollConversation) {
     const matchesCandidate = event === active?.menuEvent
     if (matchesCandidate) active.menuReachedWindow = true
     if (event.defaultPrevented) return
-    const matchesDrag = mouseDragClaimed && event.button === 2
+    const matchesDrag = suppressMenu && event.button === 2
     if (!matchesDrag && !(matchesCandidate && stillAvailable(active))) return
     // 让页面先处理菜单。右键已经用于拖动时，松手后的浏览器菜单也属于同一次输入。
     event.preventDefault()
@@ -208,9 +238,15 @@ export function installInput(ctx, preferences, scrollConversation) {
   window.addEventListener('touchstart', onTouchStart, { ...capture, passive: true })
   window.addEventListener('touchend', onTouchEnd, { ...capture, passive: false })
   window.addEventListener('touchcancel', cancel, capture)
-  window.addEventListener('pointerdown', () => { mouseDragClaimed = false }, capture)
+  // Chromium 在禁用按钮上只发指针事件，例如会话中不可展开的耗时行。
+  // 正常起手沿用 mousedown，松手在两种事件都到达时只结算一次。
+  window.addEventListener('pointerdown', event => {
+    suppressMenu = undefined
+    if (event.pointerType === 'mouse' && event.target instanceof Element && event.target.closest(':disabled')) onMouseDown(event)
+  }, capture)
   window.addEventListener('mousedown', onMouseDown, capture)
   window.addEventListener('mousemove', onMouseMove, { ...capture, passive: true })
+  window.addEventListener('pointerup', event => { if (event.pointerType === 'mouse') onMouseUp(event) }, capture)
   window.addEventListener('mouseup', onMouseUp, capture)
   window.addEventListener('contextmenu', observeContextMenu, capture)
   window.addEventListener('contextmenu', handleBrowserMenu, { signal: lifetime.signal })

@@ -3,7 +3,9 @@ import { scrollGestures, selectGestures } from './swipe.js'
 const SYSTEM_EDGE_INSET = 24
 
 const interactive = [
-  'input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])', '[role="textbox"]',
+  'input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])',
+  // DSH 0.4 的只读代码预览也使用 textbox 角色。
+  '[role="textbox"]:not([data-code-viewer] [aria-readonly="true"])',
   '[role="slider"]', '[data-dockkit-float]', '[data-dockkit-divider]',
   'iframe', 'canvas',
 ].join(', ')
@@ -13,11 +15,25 @@ const primaryDrag = [
   '[data-side="sidebar"]', '[data-side="rightbar"]', '[data-width-handle]',
 ].join(', ')
 
-function scrollsHorizontally(element, frame) {
-  for (let node = element; node && node !== frame; node = node.parentElement) {
-    if (node.scrollWidth > node.clientWidth + 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return true
+function scrollableAncestor(element, boundary, axis) {
+  for (let node = element; node && node !== boundary; node = node.parentElement) {
+    const overflow = axis === 'x' ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight
+    if (overflow > 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node)[axis === 'x' ? 'overflowX' : 'overflowY'])) return node
   }
-  return false
+}
+
+/** 文件树、普通预览和代码预览可能各自滚动，只沿起点所在标签向上找。 */
+function rightScrollerAt(target) {
+  const tab = target.closest('[data-sidebar-right-tab]')
+  if (!tab || target.closest('[data-sidebar-terminal], [inert], [hidden]') || !tab.getClientRects().length) return
+  return scrollableAncestor(target, tab, 'y')
+}
+
+/** Global Terminal 挂在主面板同级。只借用展开状态的按钮，避免误开或关闭进程。 */
+export function expandedTerminalButton(scroller) {
+  return scroller.closest('[data-slot="main"]')?.parentElement.querySelector(
+    ':scope > .dgt[data-open="true"] .dgt-bar > button[aria-expanded="true"]:not([aria-haspopup])',
+  )
 }
 
 function hasOtherOverlay(leftDrawer) {
@@ -48,14 +64,22 @@ export function candidateAt(ctx, preferences, target, x, input) {
   const leftToggle = frame.querySelector('[data-sidebar-toggle]')
   const leftColumn = leftToggle && Array.from(frame.children).find(column => column.contains(leftToggle))
   const overlay = leftDrawer ? 'left' : rightOpen && rightPanel.dataset.sidebarRightPanel === 'fullscreen' ? 'right' : undefined
-  const scroller = !overlay && input !== 'touch' && Array.from(frame.querySelectorAll(
-    '[data-slot="main"] [data-conversation-scroll]:has([data-chat-flow])',
-  )).find(element => element.getClientRects().length > 0 && !element.closest('[inert], [hidden]'))
-  if (input === 'two-finger' && (!scroller || !scroller.contains(target))) return
   let origin
   if (target.closest('[data-sidebar-mask]')) origin = 'mask'
   else if (leftColumn?.contains(target)) origin = 'left'
   else if (rightPanel?.contains(target)) origin = 'right'
+
+  let scroller
+  if (input !== 'touch' && overlay !== 'left') {
+    if (origin === 'right') {
+      if (rightOpen) scroller = rightScrollerAt(target)
+    } else if (!overlay) {
+      scroller = Array.from(frame.querySelectorAll(
+        '[data-slot="main"] [data-conversation-scroll]:has([data-chat-flow])',
+      )).find(element => element.getClientRects().length > 0 && !element.closest('[inert], [hidden]'))
+    }
+  }
+  if (input === 'two-finger' && !scroller?.contains(target)) return
 
   const width = window.innerWidth
   const atSystemEdge = input === 'touch' && Math.min(x, width - x) < SYSTEM_EDGE_INSET
@@ -64,8 +88,10 @@ export function candidateAt(ctx, preferences, target, x, input) {
   }, input).filter(gesture => preferences[gesture.key] && !(atSystemEdge && gesture.open))
   if (scroller) gestures.push(...scrollGestures.filter(gesture => preferences[gesture.key]))
   // 鼠标轨迹独立于可执行动作。触屏需要有实际可用动作才占用滑动。
-  if (input !== 'mouse' && (gestures.length === 0 || scrollsHorizontally(target, frame))) return
-  return { gestures, frame, narrow, rightSession, leftOpen, rightOpen, scroller }
+  if (input !== 'mouse' && gestures.length === 0) return
+  // 右栏未折行的文档可同时横向、纵向溢出。双指定位不影响单指横向浏览。
+  if ((input === 'touch' || input === 'two-finger' && origin !== 'right') && scrollableAncestor(target, frame, 'x')) return
+  return { gestures, frame, narrow, rightSession, leftOpen, rightOpen, scroller, origin }
 }
 
 /** 保持原生动画、焦点交接与右侧标签状态。 */

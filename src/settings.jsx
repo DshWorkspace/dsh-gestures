@@ -1,6 +1,8 @@
 import { useId, useSyncExternalStore } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 
+const helpKeys = { wide: 'wideHelp', scrollTop: 'directions', scrollBottom: 'bottomHelp' }
+
 export function GestureSettings({ preferences, change, rowSource, t }) {
   const values = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot)
   const NativeRow = useSyncExternalStore(rowSource.subscribe, rowSource.getSnapshot)
@@ -9,7 +11,7 @@ export function GestureSettings({ preferences, change, rowSource, t }) {
   return <div role="group" aria-label={t('title')}>
     {Object.entries(values).map(([key, checked]) => {
       const label = t(key)
-      const description = key === 'wide' ? t('wideHelp') : key === 'scrollTop' ? t('directions') : ''
+      const description = helpKeys[key] ? t(helpKeys[key]) : ''
       const helpId = `${fieldId}-${key}`
       const setChecked = next => change(key, next)
 
