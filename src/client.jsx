@@ -49,7 +49,7 @@ export function apply(ctx, config) {
   }
   // 插件管理页就绪后只登记当前安装方式对应的入口，避免全局搜索出现无效的独立包。
   ctx.slots.inject('plugins.bundle.config', () => ctx.inject(['remote', 'remote.pluginManager', 'configForms'], async scope => {
-    const bundles = await scope.remote.pluginManager.listBundles({ names: ['dsh-workspace'] })
+    const bundles = await scope.remote.pluginManager.listBundles({ names: ['@lingsamuel/dsh-workspace', 'dsh-workspace'] })
     if (!bundles.ok) return
     const owner = bundles.value.find(pkg => pkg.enabled && pkg.rows.some(row => row.rowId === namespace && row.moduleName === namespace))
     const form = scope.configForms.get(namespace)
