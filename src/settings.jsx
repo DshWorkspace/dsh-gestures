@@ -11,7 +11,12 @@ export function GestureSettings({ usePreferences, change, rowSource, t }) {
   const [failed, setFailed] = useState(false)
   if (status !== 'ready') return null
 
-  return <div role="group" aria-label={t('title')}>
+  return <div role="group" aria-label={t('title')} data-gesture-settings="">
+    {/* 原生行自带底线，插件详情没有通用设置页的分组样式。只在相邻行之间画线。 */}
+    <style>{`
+      [data-gesture-settings] > div { border-bottom: 0; }
+      [data-gesture-settings] > div + div { border-top: 0.5px solid var(--dsw-alias-border-l2); }
+    `}</style>
     {preferenceKeys.map(key => {
       const checked = value[key]
       const label = t(key)
