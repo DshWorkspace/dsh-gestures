@@ -27,7 +27,7 @@
     "build": "node scripts/build.js",
     "test": "node --test",
     "test:web": "node scripts/smoke.js",
-    "package:plugin": "npm run build && node scripts/package.js"
+    "package:plugin": "dsh-plugin-pack"
   },
   "files": [
     "assets/gestures-icon.svg",
@@ -38,6 +38,7 @@
     "manual/"
   ],
   "devDependencies": {
+    "dsh-plugin-tools": "https://codeload.github.com/DshWorkspace/dsh-plugin-tools/tar.gz/ea035daeba2c0792d605ea0a4a8d3b69f9a62a2e",
     "esbuild": "0.27.0",
     "playwright-core": "1.64.1"
   },
